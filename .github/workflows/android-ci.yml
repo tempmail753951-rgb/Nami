@@ -1,0 +1,88 @@
+name: Android CI
+
+on:
+  push:
+    branches: [ develop ]
+  pull_request:
+    branches: [ develop ]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v6.4.1
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6.3.0
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Install SQLite CLI
+        run: sudo apt-get install -y sqlite3
+
+      - name: Run unit tests
+        run: ./gradlew :app:testDebugUnitTest
+
+  release-apk-size:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v6.4.1
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6.3.0
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Assemble unsigned release APK
+        run: ./gradlew :app:assembleRelease
+      - name: Check release APK size
+        shell: bash
+        run: |
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          budget=200000
+          bytes=$(stat -c %s "$apk")
+          printf 'Release APK size: %s bytes (budget: %s bytes)\n' "$bytes" "$budget" | tee -a "$GITHUB_STEP_SUMMARY"
+          if (( bytes > budget )); then
+            echo "::error::Release APK exceeds the size budget by $((bytes - budget)) bytes"
+            exit 1
+          fi
+      - name: Verify the release APK declares no network permission
+        shell: bash
+        run: |
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          tools=$(./gradlew -q :app:printBuildToolsDir)
+          permissions=$("$tools/aapt2" dump permissions "$apk")
+          printf '%s\n' "$permissions" | tee -a "$GITHUB_STEP_SUMMARY"
+          if grep -Eq 'INTERNET|ACCESS_NETWORK_STATE|ACCESS_WIFI_STATE|CHANGE_NETWORK_STATE|NEARBY_WIFI' <<< "$permissions"; then
+            echo "::error::The release APK declares a network permission. Nemi must stay local-only."
+            exit 1
+          fi
+
+  lint:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v6.4.1
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6.3.0
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Run Android lint
+        run: ./gradlew :app:lintDebug
