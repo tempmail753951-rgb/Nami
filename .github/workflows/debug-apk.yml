@@ -1,0 +1,38 @@
+name: Build debug APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, develop ]
+
+permissions:
+  contents: write
+
+jobs:
+  debug-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v6.4.1
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6.3.0
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Build debug APK
+        run: ./gradlew :app:assembleDebug
+
+      - name: Publish APK to the debug-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk Nemi-debug.apk
+          gh release delete debug-latest --yes --cleanup-tag || true
+          gh release create debug-latest Nemi-debug.apk \
+            --title "Nemi debug build" \
+            --notes "Debug build from commit ${GITHUB_SHA}" \
+            --prerelease --target "${GITHUB_SHA}"
