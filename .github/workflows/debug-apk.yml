@@ -24,7 +24,9 @@ jobs:
           cache: gradle
 
       - name: Build debug APK
-        run: ./gradlew :app:assembleDebug
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug
 
       - name: Publish APK to the debug-latest release
         env:
